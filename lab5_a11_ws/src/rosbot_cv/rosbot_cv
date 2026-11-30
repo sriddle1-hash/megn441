@@ -40,7 +40,7 @@ def marker_center_px(corners):
 class KeyboardDetector(Node):
     def __init__(self):
         super().__init__("keyboard_detector")
-
+        self.key_pixels = {}
         self.camera_matrix = np.array([
             [359.514221, 0.0, 321.671936],
             [0.0, 359.514221, 175.710861],
