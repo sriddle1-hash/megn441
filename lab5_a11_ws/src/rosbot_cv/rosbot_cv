@@ -41,6 +41,25 @@ class KeyboardDetector(Node):
     def __init__(self):
         super().__init__("keyboard_detector")
 
+        self.camera_matrix = np.array([
+            [359.514221, 0.0, 321.671936],
+            [0.0, 359.514221, 175.710861],
+            [0.0, 0.0, 1.0]
+        ], dtype=np.float64)
+
+        self.dist_coeffs = np.array([
+            -0.01440096,
+            0.00347219,
+            0.00040963,
+            0.00010073,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+        ], dtype=np.float64)
+
+        self.key_camera_positions = {}
+
         self.declare_parameter("image_topic", "/depth_cam/color/image_raw")
         topic = self.get_parameter("image_topic").value
 
@@ -83,7 +102,8 @@ class KeyboardDetector(Node):
         # Update the dots every frame, even when the same IDs stay visible.
         if visible_ids == set(MARKER_XY_MM):
             self.draw_keys(frame, visible)
-
+            self.calculate_key_positions(visible)
+            
         # Print only when the set of visible markers changes.
         if visible_ids != self.previous_visible:
             missing = sorted(set(MARKER_XY_MM) - visible_ids)
@@ -112,7 +132,53 @@ class KeyboardDetector(Node):
                 frame, key, (u + 6, v - 6),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1
             )
+        self.key_pixels[key] = (u,v)    
+    
+    def calculate_key_positions(self, visible):
 
+        marker_ids = list(MARKER_XY_MM)
+
+        # Physical marker coordinates in meters
+        object_points = np.array([
+            [MARKER_XY_MM[i][0] / 1000,
+            MARKER_XY_MM[i][1] / 1000,
+            0.0]
+            for i in marker_ids
+        ], dtype=np.float64)
+
+        # Detected marker pixel coordinates
+        image_points = np.array([
+            marker_center_px(visible[i])
+            for i in marker_ids
+        ], dtype=np.float64)
+
+        success, rvec, tvec = cv2.solvePnP(
+            object_points,
+            image_points,
+            self.camera_matrix,
+            self.dist_coeffs
+        )
+
+        if not success:
+            return
+
+        R, _ = cv2.Rodrigues(rvec)
+        t = tvec.reshape(3)
+
+        for key, xy_mm in KEY_XY_MM.items():
+
+            p_keyboard = np.array([
+                xy_mm[0] / 1000,
+                xy_mm[1] / 1000,
+                0.0
+            ])
+
+            p_camera = R @ p_keyboard + t
+
+            self.key_camera_positions[key] = p_camera
+
+        print("A key in camera frame:",
+            self.key_camera_positions["A"])
 
 def main(args=None):
     rclpy.init(args=args)
@@ -130,6 +196,6 @@ if __name__ == "__main__":
     main()
 PY
 
-  python3 -m py_compile "$detector"
-  python3 "$detector"
-)
+  #python3 -m py_compile "$detector"
+  #python3 "$detector"
+
