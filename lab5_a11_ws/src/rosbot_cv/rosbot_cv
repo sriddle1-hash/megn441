@@ -1,5 +1,6 @@
 import cv2
 import rclpy
+import numpy as np
 
 from cv_bridge import CvBridge
 from rclpy.node import Node
@@ -32,6 +33,17 @@ KEY_XY_MM = {
     "S": (77, 86),
     "D": (96, 86),
 }
+
+def marker_center_px(corners):
+    """Find the image point where a marker's two diagonals cross."""
+    points = np.asarray(corners, dtype=np.float64).reshape(4, 2)
+    points = np.column_stack((points, np.ones(4)))
+
+    diagonal_1 = np.cross(points[0], points[2])
+    diagonal_2 = np.cross(points[1], points[3])
+    center = np.cross(diagonal_1, diagonal_2)
+
+    return center[:2] / center[2]
 
 class KeyboardDetector(Node):
     def __init__(self):
@@ -81,6 +93,33 @@ class KeyboardDetector(Node):
 
         # Report changes so the terminal doesn't print the same thing every frame.
         visible_ids = set(visible)
+    if visible_ids == set(MARKER_XY_MM):
+    # Use the same ID order in both arrays so each measurement
+    # is paired with the correct marker in the camera image.
+        marker_ids = list(MARKER_XY_MM)
+
+        keyboard_points = np.float32([
+            MARKER_XY_MM[marker_id] for marker_id in marker_ids
+        ])
+        image_points = np.float32([
+            marker_center_px(visible[marker_id]) for marker_id in marker_ids
+        ])
+
+        # Map points on the keyboard plane from millimeters to image pixels.
+        keyboard_to_image = cv2.getPerspectiveTransform(
+            keyboard_points, image_points
+        )
+
+        for key, xy_mm in KEY_XY_MM.items():
+            key_point = np.float32([[xy_mm]])
+            pixel = cv2.perspectiveTransform(key_point, keyboard_to_image)
+            u, v = np.rint(pixel[0, 0]).astype(int)
+
+            cv2.circle(frame, (u, v), 4, (0, 255, 0), -1)
+            cv2.putText(
+                frame, key, (u + 6, v - 6),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1
+            )
         if visible_ids != self.previous_visible:
             missing = [
                 name for marker_id, name in CORNER_BY_ID.items()
