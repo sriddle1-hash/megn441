@@ -37,7 +37,7 @@ def generate_launch_description():
     orbbec_camera_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(orbbec_pkg_path, 'launch', 'dabai_dcw.launch.py')),
-        launch_arguments={'depth_cam': 'depth_cam'}.items(),
+        launch_arguments={'camera_name': 'depth_cam'}.items(),
     )
 
 
