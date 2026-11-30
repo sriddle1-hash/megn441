@@ -15,6 +15,23 @@ CORNER_BY_ID = {
     3: "bottom right",
 }
 
+# Physical positions in the keyboard frame, in millimeters
+MARKER_XY_MM = {
+1: (0, 0), # Top Left
+4: (280, 0), # Top Right
+2: (0, 150), # Bottom Left
+3: (280, 150), # Bottom Right
+}
+
+KEY_XY_MM = {
+    "Q": (54, 65),
+    "W": (73, 65),
+    "E": (88, 65),
+    "R": (103, 65),
+    "A": (58, 86),
+    "S": (77, 86),
+    "D": (96, 86),
+}
 
 class KeyboardDetector(Node):
     def __init__(self):
