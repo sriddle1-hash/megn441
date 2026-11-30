@@ -1,6 +1,6 @@
 import cv2
-import rclpy
 import numpy as np
+import rclpy
 
 from cv_bridge import CvBridge
 from rclpy.node import Node
@@ -8,20 +8,12 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
 
-# Each printed marker ID identifies a physical corner of the keyboard.
-CORNER_BY_ID = {
-    1: "top left",
-    4: "top right",
-    2: "bottom left",
-    3: "bottom right",
-}
-
-# Physical positions in the keyboard frame, in millimeters
+# Physical marker centers in millimeters, measured from the top-left marker.
 MARKER_XY_MM = {
-1: (0, 0), # Top Left
-4: (280, 0), # Top Right
-2: (0, 150), # Bottom Left
-3: (280, 150), # Bottom Right
+    1: (0, 0),       # Top left
+    4: (280, 0),     # Top right
+    2: (0, 150),     # Bottom left
+    3: (280, 150),   # Bottom right
 }
 
 KEY_XY_MM = {
@@ -34,108 +26,92 @@ KEY_XY_MM = {
     "D": (96, 86),
 }
 
-def marker_center_px(corners):
-    """Find the image point where a marker's two diagonals cross."""
-    points = np.asarray(corners, dtype=np.float64).reshape(4, 2)
-    points = np.column_stack((points, np.ones(4)))
 
+def marker_center_px(corners):
+    """Find the pixel where the marker's two diagonals cross."""
+    xy = np.asarray(corners, dtype=np.float64).reshape(4, 2)
+    points = np.column_stack((xy, np.ones(4)))
     diagonal_1 = np.cross(points[0], points[2])
     diagonal_2 = np.cross(points[1], points[3])
     center = np.cross(diagonal_1, diagonal_2)
-
     return center[:2] / center[2]
+
 
 class KeyboardDetector(Node):
     def __init__(self):
         super().__init__("keyboard_detector")
 
-        self.declare_parameter("image_topic", "/camera/color/image_raw")
-        image_topic = self.get_parameter("image_topic").value
+        self.declare_parameter("image_topic", "/depth_cam/color/image_raw")
+        topic = self.get_parameter("image_topic").value
 
         self.bridge = CvBridge()
         self.dictionary = cv2.aruco.getPredefinedDictionary(
             cv2.aruco.DICT_4X4_50
         )
-
-        # OpenCV versions use one of two marker detection APIs.
         self.detector = None
         if hasattr(cv2.aruco, "ArucoDetector"):
             self.detector = cv2.aruco.ArucoDetector(self.dictionary)
 
+        self.previous_visible = None
         self.image_sub = self.create_subscription(
-            Image, image_topic, self.image_callback, qos_profile_sensor_data
+            Image, topic, self.image_callback, qos_profile_sensor_data
         )
         self.debug_pub = self.create_publisher(
             Image, "/keyboard/debug_image", 10
         )
-        self.previous_visible = None
+        self.get_logger().info(f"Listening for camera images on {topic}")
 
     def image_callback(self, msg):
-        # Convert the ROS image into an image OpenCV can process.
-        frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+        frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8").copy()
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-        if self.detector is not None:
-            corners, ids, _ = self.detector.detectMarkers(gray)
-        else:
+        if self.detector is None:
             corners, ids, _ = cv2.aruco.detectMarkers(gray, self.dictionary)
+        else:
+            corners, ids, _ = self.detector.detectMarkers(gray)
 
-        # Store the four pixel corners of each recognized keyboard marker.
         visible = {}
-
         if ids is not None:
             cv2.aruco.drawDetectedMarkers(frame, corners, ids)
-
             for marker_id, marker_corners in zip(ids.flatten(), corners):
                 marker_id = int(marker_id)
-                if marker_id in CORNER_BY_ID:
-                    visible[marker_id] = marker_corners.reshape(4, 2)
+                if marker_id in MARKER_XY_MM:
+                    visible[marker_id] = marker_corners
 
-        # Report changes so the terminal doesn't print the same thing every frame.
         visible_ids = set(visible)
-    if visible_ids == set(MARKER_XY_MM):
-    # Use the same ID order in both arrays so each measurement
-    # is paired with the correct marker in the camera image.
+
+        # Update the dots every frame, even when the same IDs stay visible.
+        if visible_ids == set(MARKER_XY_MM):
+            self.draw_keys(frame, visible)
+
+        # Print only when the set of visible markers changes.
+        if visible_ids != self.previous_visible:
+            missing = sorted(set(MARKER_XY_MM) - visible_ids)
+            if missing:
+                self.get_logger().info(f"Missing marker IDs: {missing}")
+            else:
+                self.get_logger().info("All four keyboard markers detected")
+            self.previous_visible = visible_ids
+
+        debug_msg = self.bridge.cv2_to_imgmsg(frame, encoding="bgr8")
+        debug_msg.header = msg.header
+        self.debug_pub.publish(debug_msg)
+
+    def draw_keys(self, frame, visible):
+        # Match physical centers and image centers in the same marker ID order.
         marker_ids = list(MARKER_XY_MM)
-
-        keyboard_points = np.float32([
-            MARKER_XY_MM[marker_id] for marker_id in marker_ids
-        ])
-        image_points = np.float32([
-            marker_center_px(visible[marker_id]) for marker_id in marker_ids
-        ])
-
-        # Map points on the keyboard plane from millimeters to image pixels.
-        keyboard_to_image = cv2.getPerspectiveTransform(
-            keyboard_points, image_points
-        )
+        keyboard_points = np.float32([MARKER_XY_MM[i] for i in marker_ids])
+        image_points = np.float32([marker_center_px(visible[i]) for i in marker_ids])
+        transform = cv2.getPerspectiveTransform(keyboard_points, image_points)
 
         for key, xy_mm in KEY_XY_MM.items():
-            key_point = np.float32([[xy_mm]])
-            pixel = cv2.perspectiveTransform(key_point, keyboard_to_image)
-            u, v = np.rint(pixel[0, 0]).astype(int)
-
+            pixel = cv2.perspectiveTransform(np.float32([[xy_mm]]), transform)
+            u, v = map(int, np.rint(pixel[0, 0]))
             cv2.circle(frame, (u, v), 4, (0, 255, 0), -1)
             cv2.putText(
                 frame, key, (u + 6, v - 6),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1
             )
-        if visible_ids != self.previous_visible:
-            missing = [
-                name for marker_id, name in CORNER_BY_ID.items()
-                if marker_id not in visible_ids
-            ]
-            if missing:
-                self.get_logger().info(f"Missing corners: {', '.join(missing)}")
-            else:
-                self.get_logger().info("All four keyboard markers detected")
-
-            self.previous_visible = visible_ids
-
-        # Publish every frame, including frames where no markers were found.
-        debug_msg = self.bridge.cv2_to_imgmsg(frame, encoding="bgr8")
-        debug_msg.header = msg.header
-        self.debug_pub.publish(debug_msg)
 
 
 def main(args=None):
@@ -152,3 +128,8 @@ def main(args=None):
 
 if __name__ == "__main__":
     main()
+PY
+
+  python3 -m py_compile "$detector"
+  python3 "$detector"
+)
