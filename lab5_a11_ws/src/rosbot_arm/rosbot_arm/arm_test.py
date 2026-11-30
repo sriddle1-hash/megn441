@@ -25,11 +25,11 @@ def reliable_spin(node, pub, msg, max_time=2.0):
 
 # List of joint (id, command) pairs
 targets = [(1, 500),
-           (2, 750), # KEEP JOINT 2 BETWEEN 125 AND 775
-           (3, 40),
-           (4, 350),
+           (2, 400), # KEEP JOINT 2 BETWEEN 125 AND 775
+           (3, 350),
+           (4, 10),
            (5, 500),
-           (10, 350)] # Gripper joint. Keep below 650
+           (10, 640)] # Gripper joint. Keep below 650
 
 duration = 1.0 # Time to complete motion
 
