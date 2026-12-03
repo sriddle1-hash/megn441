@@ -10,6 +10,7 @@ from tf2_ros import Buffer, TransformListener
 from tf2_ros import TransformException
 from rclpy.time import Time 
 from visualization_msgs.msg import Marker, MarkerArray
+from rosbot_msgs.msg import Inverse
 
 # Physical marker centers in millimeters, measured from the top-left marker.
 MARKER_XY_MM = {
@@ -103,7 +104,7 @@ class KeyboardDetector(Node):
 
             marker = Marker()
 
-            marker.header.frame_id = "base_footprint"
+            marker.header.frame_id = "base_link"
             marker.header.stamp = self.image_stamp.to_msg()
 
             marker.ns = "keyboard_keys"
@@ -140,7 +141,7 @@ class KeyboardDetector(Node):
         # Store frame names in variables that will be used to
         # compute transformations
         from_camera_frame = "depth_cam_color_optical_frame"
-        to_base_footprint = 'base_footprint'
+        to_base_footprint = 'base_link'
 
         if not self.key_camera_positions:
             return
@@ -299,7 +300,7 @@ class KeyboardDetector(Node):
             }
 
             self.get_logger().info("Keyboard positions saved")
-            
+
             
     @staticmethod
     def quat_to_T(q, t):
