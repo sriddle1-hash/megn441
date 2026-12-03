@@ -44,6 +44,7 @@ class KeyboardDetector(Node):
     def __init__(self):
         super().__init__("keyboard_detector")
         self.key_pixels = {}
+        self.saved_key_positions = {}
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         
@@ -285,6 +286,20 @@ class KeyboardDetector(Node):
 
         print("A key in camera frame:",
             self.key_camera_positions["A"])
+
+        def save_key_positions(self):
+
+            if len(self.key_base_positions) != len(KEY_XY_MM):
+                self.get_logger().warn("Not all keys detected")
+                return
+            
+            self.saved_key_positions = { 
+                key: xyz.copy()
+                for key, xyz in self.key_base_positions.item()
+            }
+
+            self.get_logger().info("Keyboard positions saved")
+            
             
     @staticmethod
     def quat_to_T(q, t):
