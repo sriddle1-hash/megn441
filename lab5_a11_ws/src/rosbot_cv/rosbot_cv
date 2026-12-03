@@ -8,7 +8,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from tf2_ros import Buffer, TransformListener 
 from tf2_ros import TransformException
-from rclpy.time import setSampleTime 
+from rclpy.time import Time 
 
 
 # Physical marker centers in millimeters, measured from the top-left marker.
