@@ -96,44 +96,44 @@ class KeyboardDetector(Node):
 
         markers = MarkerArray()
 
-    for i, (key, xyz) in enumerate(
-        self.key_base_positions.items()
-    ):
+        for i, (key, xyz) in enumerate(
+            self.key_base_positions.items()
+        ):
 
-        marker = Marker()
+            marker = Marker()
 
-        marker.header.frame_id = "base_footprint"
-        marker.header.stamp = self.image_stamp.to_msg()
+            marker.header.frame_id = "base_footprint"
+            marker.header.stamp = self.image_stamp.to_msg()
 
-        marker.ns = "keyboard_keys"
-        marker.id = i
+            marker.ns = "keyboard_keys"
+            marker.id = i
 
-        marker.type = Marker.SPHERE
-        marker.action = Marker.ADD
+            marker.type = Marker.SPHERE
+            marker.action = Marker.ADD
 
-        marker.pose.position.x = float(xyz[0])
-        marker.pose.position.y = float(xyz[1])
-        marker.pose.position.z = float(xyz[2])
+            marker.pose.position.x = float(xyz[0])
+            marker.pose.position.y = float(xyz[1])
+            marker.pose.position.z = float(xyz[2])
 
-        marker.pose.orientation.w = 1.0
+            marker.pose.orientation.w = 1.0
 
-        # Sphere diameter of 8 mm
-        marker.scale.x = 0.008
-        marker.scale.y = 0.008
-        marker.scale.z = 0.008
+            # Sphere diameter of 8 mm
+            marker.scale.x = 0.008
+            marker.scale.y = 0.008
+            marker.scale.z = 0.008
 
-        # Green color
-        marker.color.r = 0.0
-        marker.color.g = 1.0
-        marker.color.b = 0.0
-        marker.color.a = 1.0
+            # Green color
+            marker.color.r = 0.0
+            marker.color.g = 1.0
+            marker.color.b = 0.0
+            marker.color.a = 1.0
 
-        # Remove stale markers after 2 seconds
-        marker.lifetime.sec = 2
+            # Remove stale markers after 2 seconds
+            marker.lifetime.sec = 2
 
-        markers.markers.append(marker)
+            markers.markers.append(marker)
 
-    self.key_pub.publish(markers)
+        self.key_pub.publish(markers)
 
     def transform_key_positions(self):
         # Store frame names in variables that will be used to
