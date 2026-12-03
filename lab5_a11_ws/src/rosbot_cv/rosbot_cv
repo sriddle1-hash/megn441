@@ -94,7 +94,7 @@ class KeyboardDetector(Node):
     
     def publish_key_markers(self):
 
-    markers = MarkerArray()
+        markers = MarkerArray()
 
     for i, (key, xyz) in enumerate(
         self.key_base_positions.items()
