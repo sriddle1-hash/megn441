@@ -6,6 +6,9 @@ from cv_bridge import CvBridge
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
+from tf2_ros import Buffer, TransformListener 
+from tf2_ros import TransformException
+from rclpy.time import setSampleTime 
 
 
 # Physical marker centers in millimeters, measured from the top-left marker.
@@ -41,6 +44,11 @@ class KeyboardDetector(Node):
     def __init__(self):
         super().__init__("keyboard_detector")
         self.key_pixels = {}
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+        
+        self.timer = self.create_timer(1.0, self.transform_key_positions)
+
         self.camera_matrix = np.array([
             [359.514221, 0.0, 321.671936],
             [0.0, 359.514221, 175.710861],
@@ -59,6 +67,9 @@ class KeyboardDetector(Node):
         ], dtype=np.float64)
 
         self.key_camera_positions = {}
+        self.key_base_positions = {}
+        
+        self.image_stamp = None
 
         self.declare_parameter("image_topic", "/depth_cam/color/image_raw")
         topic = self.get_parameter("image_topic").value
@@ -80,6 +91,40 @@ class KeyboardDetector(Node):
         )
         self.get_logger().info(f"Listening for camera images on {topic}")
 
+    def transform_key_positions(self):
+        # Store frame names in variables that will be used to
+        # compute transformations
+        from_camera_frame = "depth_cam_color_optical_frame"
+        to_base_footprint = 'base_footprint'
+
+        if not self.key_camera_positions:
+            return
+
+        try:
+            t = self.tf_buffer.lookup_transform(
+                to_base_footprint,
+                from_camera_frame,
+                rclpy.time.Time())
+        except TransformException as ex:
+            self.get_logger().info(
+                f'Could not transform {to_base_footprint} to {from_camera_frame}: {ex}')
+            return
+
+        base_positions = {}
+
+        T = self.quat_to_T(t.transform.rotation, t.transform.translation)
+
+        for key, xyz in self.key_camera_positions.items():
+            p_camera = np.array([xyz[0],xyz[1], xyz[2], 1.0])
+
+            p_base = T @ p_camera
+
+            base_positions[key] = p_base[:3]
+
+        self.key_base_positions = base_positions
+        print("A key in base frame:", self.key_base_positions["A"])
+
+        
     def image_callback(self, msg):
         frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8").copy()
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -100,10 +145,24 @@ class KeyboardDetector(Node):
         visible_ids = set(visible)
 
         # Update the dots every frame, even when the same IDs stay visible.
+        self.key_pixels.clear()
+        self.key_camera_positions.clear()
+        self.key_base_positions.clear()
+        self.image_stamp = None
+
         if visible_ids == set(MARKER_XY_MM):
+
             self.draw_keys(frame, visible)
+
             self.calculate_key_positions(visible)
+
+            if self.key_camera_positions:
+                self.image_stamp = Time.from_msg(
+                msg.header.stamp
+            )
+
             
+
         # Print only when the set of visible markers changes.
         if visible_ids != self.previous_visible:
             missing = sorted(set(MARKER_XY_MM) - visible_ids)
@@ -127,12 +186,13 @@ class KeyboardDetector(Node):
         for key, xy_mm in KEY_XY_MM.items():
             pixel = cv2.perspectiveTransform(np.float32([[xy_mm]]), transform)
             u, v = map(int, np.rint(pixel[0, 0]))
+            self.key_pixels[key] = (u,v)  
             cv2.circle(frame, (u, v), 4, (0, 255, 0), -1)
             cv2.putText(
                 frame, key, (u + 6, v - 6),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1
             )
-        self.key_pixels[key] = (u,v)    
+          
     
     def calculate_key_positions(self, visible):
 
@@ -179,6 +239,18 @@ class KeyboardDetector(Node):
 
         print("A key in camera frame:",
             self.key_camera_positions["A"])
+            
+    @staticmethod
+    def quat_to_T(q, t):
+        """Convert a quaternion (x, y, z, w) and translation (x, y, z) to a 4x4 transformation matrix."""
+        n = np.sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w)
+        qx, qy, qz, qw = q.x/n, q.y/n, q.z/n, q.w/n
+        return np.array([
+        [1 - 2*(qy*qy + qz*qz), 2*(qx*qy - qz*qw),     2*(qx*qz + qy*qw), t.x],
+        [2*(qx*qy + qz*qw),     1 - 2*(qx*qx + qz*qz), 2*(qy*qz - qx*qw), t.y],
+        [2*(qx*qz - qy*qw),     2*(qy*qz + qx*qw),     1 - 2*(qx*qx + qy*qy), t.z],
+        [0, 0, 0, 1]
+        ])
 
 def main(args=None):
     rclpy.init(args=args)
@@ -194,7 +266,7 @@ def main(args=None):
 
 if __name__ == "__main__":
     main()
-PY
+
 
   #python3 -m py_compile "$detector"
   #python3 "$detector"
