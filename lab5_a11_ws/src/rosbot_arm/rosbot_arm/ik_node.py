@@ -12,7 +12,8 @@ l0 = 0.05 + 0.0654868 + 0.0338648 + 0.0772047
 l1 = 0.130
 l2 = 0.130
 l3 = 0.055
-tool_link = 0.117
+tool_link = 0.19-l3
+#tool_link = 0.117 
 
 lengths = [l0, l1, l2, l3+tool_link, 0]
 
@@ -85,6 +86,7 @@ class IKNode(Node):
             forward_msg = ForwardPose()
             forward_msg.ids = [1, 2, 3, 4, 5]
             forward_msg.pulses = pulses
+            forward_msg.duration = msg.duration
             self.forward_pub.publish(forward_msg)
             print("Pose Published", pulses)
             return

@@ -14,20 +14,21 @@ from rosbot_msgs.msg import Inverse
 
 # Physical marker centers in millimeters, measured from the top-left marker.
 MARKER_XY_MM = {
-    1: (0, 0),       # Top left
-    4: (280, 0),     # Top right
-    2: (0, 150),     # Bottom left
-    3: (280, 150),   # Bottom right
+    1: (0, 0, 29),       # Top left
+    4: (370, 0, 29),     # Top right
+    2: (0, 140, 23),     # Bottom left
+    3: (370, 140, 23),   # Bottom right
 }
 
 KEY_XY_MM = {
-    "Q": (34, 65),
-    "W": (53, 65),
-    "E": (68, 65),
-    "R": (83, 65),
-    "A": (38, 86),
-    "S": (57, 86),
-    "D": (76, 86),
+    "Q": (45, 60), #not
+    "W": (24, 68),
+    "E": (83, 60), #not
+    "R": (102, 60),#not
+    "A": (10, 88),
+    "S": (29, 88),
+    "D": (88, 80), #not moved
+    "U": (138, 68),
 }
 
 
@@ -104,7 +105,7 @@ class KeyboardDetector(Node):
 
             marker = Marker()
 
-            marker.header.frame_id = "base_link"
+            marker.header.frame_id = "base_footprint"
             marker.header.stamp = self.image_stamp.to_msg()
 
             marker.ns = "keyboard_keys"
@@ -141,7 +142,7 @@ class KeyboardDetector(Node):
         # Store frame names in variables that will be used to
         # compute transformations
         from_camera_frame = "depth_cam_color_optical_frame"
-        to_base_footprint = 'base_link'
+        to_base_footprint = 'base_footprint'
 
         if not self.key_camera_positions:
             return
@@ -227,7 +228,7 @@ class KeyboardDetector(Node):
     def draw_keys(self, frame, visible):
         # Match physical centers and image centers in the same marker ID order.
         marker_ids = list(MARKER_XY_MM)
-        keyboard_points = np.float32([MARKER_XY_MM[i] for i in marker_ids])
+        keyboard_points = np.float32([MARKER_XY_MM[i][:2] for i in marker_ids])
         image_points = np.float32([marker_center_px(visible[i]) for i in marker_ids])
         transform = cv2.getPerspectiveTransform(keyboard_points, image_points)
 
@@ -250,7 +251,8 @@ class KeyboardDetector(Node):
         object_points = np.array([
             [MARKER_XY_MM[i][0] / 1000,
             MARKER_XY_MM[i][1] / 1000,
-            0.0]
+            MARKER_XY_MM[i][2] / 1000]
+            
             for i in marker_ids
         ], dtype=np.float64)
 

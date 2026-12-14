@@ -1,2 +1,2 @@
-uint16 pulses
+uint16 pulse
 float32 duration
