@@ -1,9 +1,9 @@
 import rclpy
 from rclpy.node import Node
 from ros_robot_controller.ros_robot_controller_sdk import Board
-from rosbot_msgs.srv import CurrentAngle
 from rosbot_msgs.msg import ForwardPose
 from rosbot_msgs.msg import Gripper
+
 
 
 class ArmControl(Node):
@@ -19,26 +19,19 @@ class ArmControl(Node):
 
     # TODO: Write an arm_control node to receive joint angles
     # and send messages to the Board.
-    
+
     def forward_callback(self, msg):
-        ids = []
-        print("Message Recieved")
-        for i in msg.ids:
-            ids.append(i)
+        if len(msg.ids) != len(msg.pulses) or not msg.ids:
+            self.get_logger().warn("Send one pulse per servo ID.")
+            return
 
-        for i in range(len(msg.pulses)):
-                if msg.pulses[1] < 125:
-                    msg.pulses[1] = 125
-
-                elif msg.pulses[1] > 775:
-                    msg.pulses[1] = 775
-
-    
-
-        targets = list(zip(ids, msg.pulses))
+        targets = []
+        for servo_id, pulse in zip(msg.ids, msg.pulses):
+            if servo_id == 2:
+                pulse = max(125, min(pulse, 775))
+            targets.append((servo_id, pulse))
 
         self.board.bus_servo_set_position(msg.duration, targets)
-        print("End")
 
 
     def gripper_callback(self, msg):
@@ -51,9 +44,6 @@ class ArmControl(Node):
 
         self.board.bus_servo_set_position(msg.duration, target)
 
-            
-        
-        
 
     # See arm_test for example of board functionality.
 

@@ -1,3 +1,8 @@
+import time
+from collections import deque
+from queue import Empty, Queue
+from threading import Thread
+import time
 import cv2
 import numpy as np
 import rclpy
@@ -10,7 +15,14 @@ from tf2_ros import Buffer, TransformListener
 from tf2_ros import TransformException
 from rclpy.time import Time 
 from visualization_msgs.msg import Marker, MarkerArray
-from rosbot_msgs.msg import Inverse
+
+from rosbot_msgs.msg import ForwardPose, Inverse
+
+TOOL_ROLL_DEG = 0.0
+TOOL_PITCH_DEG = -70.0     # Replace None with your working IK pitch in degrees.
+PRESS_Z_OFFSET_M = -0.033   # Leave this at None for the first hover test.
+HOVER_CLEARANCE_M = -0.015
+EXTRA_LIFT_M = 0.04
 
 # Physical marker centers in millimeters, measured from the top-left marker.
 MARKER_XY_MM = {
@@ -71,6 +83,15 @@ class KeyboardDetector(Node):
         super().__init__("keyboard_detector")
         self.key_pixels = {}
         self.saved_key_positions = {}
+        self.words = Queue()
+        self.moves = deque()
+        self.waiting_for_ik = None
+        self.ready_at = 0.0
+        self.inverse_pub = self.create_publisher(Inverse, "Inverse_topic", 10)
+        self.forward_sub = self.create_subscription(
+            ForwardPose, "forward_topic", self.ik_accepted, 10
+        )
+        self.typing_timer = self.create_timer(0.05, self.typing_tick)
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         
@@ -117,6 +138,7 @@ class KeyboardDetector(Node):
         self.debug_pub = self.create_publisher(
             Image, "/keyboard/debug_image", 10
         )
+        
         self.get_logger().info(f"Listening for camera images on {topic}")
     
     def publish_key_markers(self):
@@ -193,7 +215,20 @@ class KeyboardDetector(Node):
             base_positions[key] = p_base[:3]
 
         self.key_base_positions = base_positions
-        print("A key in base frame:", self.key_base_positions["A"])
+
+        if (
+            not self.saved_key_positions
+            and base_positions.keys() == KEY_XY_MM.keys()
+            and all(np.isfinite(xyz).all() for xyz in base_positions.values())
+        ):
+            self.saved_key_positions = {
+                key: tuple(map(float, xyz)) for key, xyz in base_positions.items()
+            }
+            self.get_logger().info(
+                f"Saved {len(self.saved_key_positions)} keys in base_footprint. "
+                f"A XYZ = {self.saved_key_positions['A']}"
+            )
+            Thread(target=self.read_words, daemon=True).start()
 
         self.publish_key_markers()
 
@@ -310,24 +345,80 @@ class KeyboardDetector(Node):
             p_camera = R @ p_keyboard + t
 
             self.key_camera_positions[key] = p_camera
-
-        print("A key in camera frame:",
-            self.key_camera_positions["A"])
-
-        def save_key_positions(self):
-
-            if len(self.key_base_positions) != len(KEY_XY_MM):
-                self.get_logger().warn("Not all keys detected")
+    def read_words(self):
+        while rclpy.ok():
+            try:
+                word = input("Word to type: ").strip().upper()
+            except (EOFError, KeyboardInterrupt):
                 return
-            
-            self.saved_key_positions = { 
-                key: xyz.copy()
-                for key, xyz in self.key_base_positions.item()
-            }
+            if word:
+                self.words.put(word)
 
-            self.get_logger().info("Keyboard positions saved")
+    def queue_word(self, word):
+        missing = sorted(set(word) - self.saved_key_positions.keys())
+        if missing:
+            self.get_logger().warn(f"Unsupported keys: {missing}")
+            return
+        if TOOL_PITCH_DEG is None or not np.isfinite(TOOL_PITCH_DEG):
+            self.get_logger().warn("Set TOOL_PITCH_DEG to your tested IK pitch.")
+            return
+        if PRESS_Z_OFFSET_M is not None and (
+            not np.isfinite(PRESS_Z_OFFSET_M) or PRESS_Z_OFFSET_M >= HOVER_CLEARANCE_M
+        ):
+            self.get_logger().warn("Set a calibrated press offset below the hover height.")
+            return
 
-            
+        hover_z = max(xyz[2] for xyz in self.saved_key_positions.values()) + HOVER_CLEARANCE_M
+        for key in word:
+            travel_z = hover_z
+            if PRESS_Z_OFFSET_M is not None:
+            	travel_z += EXTRA_LIFT_M
+            x, y, z = self.saved_key_positions[key]
+            self.moves.append((f"hover {key}", [x, y, hover_z], 1.2))
+            if PRESS_Z_OFFSET_M is not None:
+                self.moves.append((f"press {key}", [x, y, z + PRESS_Z_OFFSET_M], 0.2))
+                self.moves.append((f"lift after {key}", [x, y, travel_z], 0.1))
+
+    def ik_accepted(self, msg):
+        if self.waiting_for_ik is not None:
+            self.waiting_for_ik = None
+            self.ready_at = time.monotonic() + msg.duration + 0.2
+
+    def typing_tick(self):
+        now = time.monotonic()
+        if self.waiting_for_ik is not None:
+            label, deadline = self.waiting_for_ik
+            if now >= deadline:
+                self.get_logger().error(f"No IK response for {label}. Stopping this word.")
+                self.waiting_for_ik = None
+                self.moves.clear()
+            return
+        if now < self.ready_at:
+            return
+
+        if not self.moves:
+            try:
+                self.queue_word(self.words.get_nowait())
+            except Empty:
+                return
+            if not self.moves:
+                return
+
+        if self.inverse_pub.get_subscription_count() == 0:
+            self.get_logger().error("Start the IK node listening on Inverse_topic.")
+            self.moves.clear()
+            return
+
+        label, xyz, duration = self.moves.popleft()
+        msg = Inverse()
+        msg.xyz = xyz
+        msg.roll = TOOL_ROLL_DEG
+        msg.pitch = TOOL_PITCH_DEG
+        msg.duration = duration
+        self.waiting_for_ik = (label, now + 2.0)
+        self.get_logger().info(label)
+        self.inverse_pub.publish(msg)
+
     @staticmethod
     def quat_to_T(q, t):
         """Convert a quaternion (x, y, z, w) and translation (x, y, z) to a 4x4 transformation matrix."""

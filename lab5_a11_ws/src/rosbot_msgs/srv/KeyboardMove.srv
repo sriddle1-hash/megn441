@@ -1,0 +1,6 @@
+---
+rosbot_msgs/Inverse pose
+bool check_only
+---
+bool success
+string message

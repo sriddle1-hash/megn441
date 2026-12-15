@@ -56,46 +56,36 @@ class IKNode(Node):
             return
         
         
+        pulses = self.solve_pulses(msg)
+        if pulses is None:
+            self.get_logger().warn("Target is unreachable or exceeds joint limits.")
+            return
+
+        forward_msg = ForwardPose()
+        forward_msg.ids = arm_ids
+        forward_msg.pulses = pulses
+        forward_msg.duration = msg.duration
+        self.forward_pub.publish(forward_msg)
+        print("Pose Published", pulses)
+
+    @staticmethod
+    def solve_pulses(msg):
+        if len(msg.xyz) != 3:
+            return None
+
         x, y, z = msg.xyz
-        
-
-
         for sign in (1, -1):
-            angles = self.SolveIK(x, y, z, msg.roll, msg.pitch, sign)
+            angles = IKNode.SolveIK(x, y, z, msg.roll, msg.pitch, sign)
             if angles is None:
                 continue
-            
-            angles_deg = [np.rad2deg(angle) for angle in angles]
+            pulses = [angle_to_pulse(np.rad2deg(angle)) for angle in angles]
+            if all(low <= pulse <= high
+                   for pulse, low, high in zip(pulses, min_pulses, max_pulses)):
+                return pulses
+        return None
 
-
-            pulses = [int(angle_to_pulse(angle)) for angle in angles_deg]
-
-            valid = True
-
-
-            for i in range(5):
-                if pulses[i] < min_pulses[i] or pulses[i] > max_pulses[i]:
-                    valid = False
-                    break
-        
-            if not valid:
-                continue
-            
-            ##print("Pose Published", pulses)
-
-            forward_msg = ForwardPose()
-            forward_msg.ids = [1, 2, 3, 4, 5]
-            forward_msg.pulses = pulses
-            forward_msg.duration = msg.duration
-            self.forward_pub.publish(forward_msg)
-            print("Pose Published", pulses)
-            return
-    
-        self.get_logger().warn(
-            "Target is unreachable or exceeds joint limits."
-        )
-    
-    def SolveIK(self,x,y, z, roll, pitch, elbow_sign):
+    @staticmethod
+    def SolveIK(x, y, z, roll, pitch, elbow_sign):
         Angles = [0, 0, 0, 0, 0]
 
         roll = math.radians(roll)
