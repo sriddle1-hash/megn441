@@ -7,7 +7,6 @@ import cv2
 import numpy as np
 import rclpy
 
-
 from cv_bridge import CvBridge
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -21,9 +20,9 @@ from rosbot_msgs.msg import ForwardPose, Inverse
 
 TOOL_ROLL_DEG = 0.0
 TOOL_PITCH_DEG = -70.0     # Replace None with your working IK pitch in degrees.
-PRESS_Z_OFFSET_M = -0.033   # Leave this at None for the first hover test.
+PRESS_Z_OFFSET_M = -0.03   # Leave this at None for the first hover test.
 HOVER_CLEARANCE_M = -0.015
-EXTRA_LIFT_M = 0.04
+TRAVEL_OFFSET = 0.04
 
 # Physical marker centers in millimeters, measured from the top-left marker.
 MARKER_XY_MM = {
@@ -370,15 +369,23 @@ class KeyboardDetector(Node):
             return
 
         hover_z = max(xyz[2] for xyz in self.saved_key_positions.values()) + HOVER_CLEARANCE_M
+        #hover_z -= 0.035
+        
+        travel_z = hover_z + TRAVEL_OFFSET
+        
         for key in word:
-            travel_z = hover_z
-            if PRESS_Z_OFFSET_M is not None:
-            	travel_z += EXTRA_LIFT_M
             x, y, z = self.saved_key_positions[key]
-            self.moves.append((f"hover {key}", [x, y, hover_z], 1.2))
+            
+            self.moves.append((f"travel to {key}", [x, y, travel_z], 1.2))
+            
+            self.moves.append((f"hover {key}", [x, y, hover_z], 0.3))
+            
             if PRESS_Z_OFFSET_M is not None:
-                self.moves.append((f"press {key}", [x, y, z + PRESS_Z_OFFSET_M], 0.2))
-                self.moves.append((f"lift after {key}", [x, y, travel_z], 0.1))
+                self.moves.append((f"press {key}", [x, y, z + PRESS_Z_OFFSET_M], 0.01))
+                
+                self.moves.append((f"hover over {key}", [x, y, hover_z], 0.005))
+                
+            self.moves.append((f"travel after {key}", [x, y, travel_z], 0.05))
 
     def ik_accepted(self, msg):
         if self.waiting_for_ik is not None:
@@ -447,7 +454,4 @@ def main(args=None):
 if __name__ == "__main__":
     main()
 
-
-  #python3 -m py_compile "$detector"
-  #python3 "$detector"
 
